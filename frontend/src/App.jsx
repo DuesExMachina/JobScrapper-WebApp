@@ -1,11 +1,15 @@
 import React, { useState, useEffect } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Upload } from "lucide-react";
 
 export default function LandingPage() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [user, setUser] = useState(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [bannerIndex, setBannerIndex] = useState(0);
+  const [resumeFile, setResumeFile] = useState(null);
+  const [resumeFileName, setResumeFileName] = useState("");
+  const [resumeStatus, setResumeStatus] = useState("");
+  const [isUploadingResume, setIsUploadingResume] = useState(false);
 
   const banners = [
     "Increase resume ATS score",
@@ -99,6 +103,54 @@ export default function LandingPage() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!isLoggedIn) return;
+
+    // Load the saved filename for the account represented by the access token.
+    fetch("http://localhost:8080/api/orchestrator/resume", {
+      headers: { Authorization: `Bearer ${localStorage.getItem("jwtToken")}` },
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error("Could not load resume status.");
+        return response.json();
+      })
+      .then((data) => setResumeFileName(data.fileName || ""))
+      .catch((error) => setResumeStatus(error.message));
+  }, [isLoggedIn]);
+
+  const handleResumeUpload = async (event) => {
+    event.preventDefault();
+    if (!resumeFile) {
+      setResumeStatus("Choose a PDF or DOCX file first.");
+      return;
+    }
+
+    setIsUploadingResume(true);
+    setResumeStatus("");
+    const formData = new FormData();
+    formData.append("file", resumeFile);
+
+    try {
+      // Do not set Content-Type manually; the browser adds the multipart boundary.
+      const response = await fetch("http://localhost:8080/api/orchestrator/resume", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${localStorage.getItem("jwtToken")}` },
+        body: formData,
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Resume upload failed.");
+
+      setResumeFileName(data.fileName);
+      setResumeFile(null);
+      event.target.reset();
+      setResumeStatus("Resume uploaded successfully.");
+    } catch (error) {
+      setResumeStatus(error.message);
+    } finally {
+      setIsUploadingResume(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-gray-200 flex flex-col">
       {/* Navbar */}
@@ -136,6 +188,9 @@ export default function LandingPage() {
                       setDropdownOpen(false);
                       localStorage.removeItem("jwtToken");
                       localStorage.removeItem("user");
+                      setResumeFile(null);
+                      setResumeFileName("");
+                      setResumeStatus("");
                     }}
                     className="block w-full text-left px-3 sm:px-4 py-2 hover:bg-gray-100 text-sm sm:text-base"
                   >
@@ -158,6 +213,33 @@ export default function LandingPage() {
           {banners[bannerIndex]}
         </div>
 
+        {isLoggedIn && (
+          <form onSubmit={handleResumeUpload} className="mt-8 w-full max-w-md text-left">
+            <label htmlFor="resume-upload" className="mb-2 block font-medium text-gray-800">
+              {resumeFileName ? `Current resume: ${resumeFileName}` : "Upload your resume"}
+            </label>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <input
+                id="resume-upload"
+                type="file"
+                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                onChange={(event) => setResumeFile(event.target.files?.[0] || null)}
+                className="min-w-0 flex-1 rounded border border-gray-400 bg-white p-2 text-sm text-gray-800"
+              />
+              <button
+                type="submit"
+                disabled={isUploadingResume}
+                className="inline-flex items-center justify-center gap-2 rounded bg-gray-800 px-4 py-2 text-white hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Upload size={16} />
+                {isUploadingResume ? "Uploading..." : "Upload"}
+              </button>
+            </div>
+            <p className="mt-2 text-sm text-gray-600">PDF or DOCX, up to 10 MB.</p>
+            {resumeStatus && <p role="status" className="mt-2 text-sm text-gray-800">{resumeStatus}</p>}
+          </form>
+        )}
+
         {/* Orchestrator Test Button */}
         <div className="mt-8 sm:mt-10">
           <button
@@ -166,7 +248,7 @@ export default function LandingPage() {
                 const response = await fetch("http://localhost:8080/api/orchestrator/health");
                 const data = await response.json();
                 alert(`Status: ${data.status}\nTime: ${data.timestamp}`);
-              } catch (error) {
+              } catch {
                 alert("Failed to connect to Orchestrator Service");
               }
             }}
