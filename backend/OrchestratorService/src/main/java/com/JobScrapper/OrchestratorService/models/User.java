@@ -31,4 +31,7 @@ public class User {
     private String refreshToken; // store refresh token in db to verify user when they request for new access
                                  // token using refresh token
     private LocalDateTime refreshTokenExpiry;
+    // Server-side storage key is separate from the filename shown to the user.
+    private String resumeStorageKey;
+    private String resumeFileName;
 }

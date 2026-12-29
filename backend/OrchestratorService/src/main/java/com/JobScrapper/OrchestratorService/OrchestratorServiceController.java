@@ -1,12 +1,20 @@
 package com.JobScrapper.OrchestratorService;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.security.Principal;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import javax.crypto.SecretKey;
 
@@ -14,12 +22,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.JobScrapper.OrchestratorService.models.User;
 import com.JobScrapper.OrchestratorService.repositories.UserRepository;
@@ -56,6 +67,78 @@ class OrchestratorServiceController {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Value("${app.resume.storage-dir:./uploads/resumes}")
+    private String resumeStorageDirectory;
+
+    @GetMapping("/resume")
+    public ResponseEntity<Map<String, Object>> getResume(Principal principal) {
+        // The JWT filter supplies the authenticated email; the client does not choose
+        // the account.
+        User user = findAuthenticatedUser(principal); // query the DB for the user based on the email from the JWT token
+        Map<String, Object> response = new HashMap<>();
+        response.put("uploaded", user.getResumeStorageKey() != null);
+        response.put("fileName", user.getResumeFileName());
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/resume")
+    public ResponseEntity<Map<String, Object>> uploadResume(
+            @RequestParam("file") MultipartFile file,
+            Principal principal) {
+        Map<String, Object> response = new HashMap<>();
+        String originalFileName = file.getOriginalFilename();
+        String extension = originalFileName == null
+                ? ""
+                : originalFileName.substring(originalFileName.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+
+        if (file.isEmpty() || !(extension.equals("pdf") || extension.equals("docx"))) {
+            response.put("message", "Choose a non-empty PDF or DOCX file.");
+            return ResponseEntity.badRequest().body(response);
+        }
+
+        try {
+            User user = findAuthenticatedUser(principal);
+            // Keep the uploaded file under a generated name; retain the original name only
+            // for display.
+            String storageKey = UUID.randomUUID() + "." + extension;
+            Path storageDirectory = Paths.get(resumeStorageDirectory).toAbsolutePath().normalize();
+            Files.createDirectories(storageDirectory);
+            Path destination = storageDirectory.resolve(storageKey);
+            try (var inputStream = file.getInputStream()) {
+                Files.copy(inputStream, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
+
+            String previousStorageKey = user.getResumeStorageKey();
+            user.setResumeStorageKey(storageKey);
+            user.setResumeFileName(Paths.get(originalFileName).getFileName().toString());
+            userRepository.save(user);
+
+            // Once the replacement is stored and linked, the previous copy is no longer
+            // needed.
+            if (previousStorageKey != null && !previousStorageKey.equals(storageKey)) {
+                Files.deleteIfExists(storageDirectory.resolve(previousStorageKey).normalize());
+            }
+
+            response.put("status", "uploaded");
+            response.put("fileName", user.getResumeFileName());
+            return ResponseEntity.ok(response);
+        } catch (IOException e) {
+            response.put("message", "The resume could not be stored.");
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(response);
+        } catch (AccessDeniedException e) {
+            response.put("message", e.getMessage());
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(response);
+        }
+    }
+
+    private User findAuthenticatedUser(Principal principal) {
+        if (principal == null) {
+            throw new AccessDeniedException("Authentication is required.");
+        }
+        return userRepository.findByEmail(principal.getName())
+                .orElseThrow(() -> new AccessDeniedException("Authenticated user was not found."));
+    }
 
     // Define your REST endpoints here and use orchestratorService to handle the
     // logic
