@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { BriefcaseBusiness, ChevronDown, FileText, Sparkles, Upload } from "lucide-react";
 
 export default function LandingPage() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [user, setUser] = useState(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const accountMenuRef = useRef(null);
   const [bannerIndex, setBannerIndex] = useState(0);
   const [resumeFile, setResumeFile] = useState(null);
   const [resumeFileName, setResumeFileName] = useState("");
@@ -23,6 +24,26 @@ export default function LandingPage() {
     }, 2500);
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+
+    const handlePointerDown = (event) => {
+      if (!accountMenuRef.current?.contains(event.target)) {
+        setDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setDropdownOpen(false);
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [dropdownOpen]);
 
   useEffect(() => {
     // Initialize Google Sign-In
@@ -163,7 +184,7 @@ export default function LandingPage() {
 
         <div className="header-actions">
           <span className="secure-label"><span className="status-dot" />{isLoggedIn ? "Workspace active" : "Your next move starts here"}</span>
-          <div className="account-menu">
+          <div className="account-menu" ref={accountMenuRef}>
           <div
             id="google-signin-button"
             className="google-button-wrap"
