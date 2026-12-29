@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { ChevronDown, Upload } from "lucide-react";
+import { BriefcaseBusiness, ChevronDown, FileText, Sparkles, Upload } from "lucide-react";
 
 export default function LandingPage() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -152,36 +152,47 @@ export default function LandingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-200 flex flex-col">
+    <div className="app-shell">
+      <div className="top-stripe" aria-hidden="true"><span /><span /><span /></div>
       {/* Navbar */}
-      <nav className="w-full max-w-screen-xl mx-auto flex justify-between items-center px-4 sm:px-6 md:px-8 py-4 bg-[#C8A2C8] shadow-md">
-        <h1 className="text-lg sm:text-xl md:text-2xl font-semibold text-gray-800">Job AI Assistant</h1>
+      <nav className="site-header page-width">
+        <a className="brand" href="#home" aria-label="Job AI Assistant home">
+          <span className="brand-mark"><BriefcaseBusiness size={19} /></span>
+          <span className="brand-copy"><strong>Job AI Assistant</strong><small>CAREER WORKSPACE</small></span>
+        </a>
 
-        <div className="relative">
+        <div className="header-actions">
+          <span className="secure-label"><span className="status-dot" />{isLoggedIn ? "Workspace active" : "Your next move starts here"}</span>
+          <div className="account-menu">
           <div
             id="google-signin-button"
-            style={{ display: isLoggedIn ? "none" : "block" }}
+            className="google-button-wrap"
+            style={{ display: isLoggedIn ? "none" : "flex" }}
           ></div>
 
           {isLoggedIn && (
             <>
               <button
                 onClick={() => setDropdownOpen(!dropdownOpen)}
-                className="flex items-center gap-2 bg-gray-700 text-white px-3 sm:px-4 py-2 rounded-xl text-sm sm:text-base"
+                className="account-trigger"
+                aria-expanded={dropdownOpen}
+                aria-haspopup="menu"
               >
-                {user?.name || 'User'}
+                <span className="avatar-mark">{user?.name?.charAt(0)?.toUpperCase() || "U"}</span>
+                <span className="account-name">{user?.name || "User"}</span>
                 <ChevronDown size={16} />
               </button>
 
               {dropdownOpen && (
-                <div className="absolute right-0 mt-2 w-32 sm:w-40 bg-white rounded-xl shadow-lg">
-                  <button className="block w-full text-left px-3 sm:px-4 py-2 hover:bg-gray-100 text-sm sm:text-base">
+                <div className="account-dropdown" role="menu">
+                  <button role="menuitem" onClick={() => setDropdownOpen(false)}>
                     Profile
                   </button>
-                  <button className="block w-full text-left px-3 sm:px-4 py-2 hover:bg-gray-100 text-sm sm:text-base">
+                  <button role="menuitem" onClick={() => setDropdownOpen(false)}>
                     Settings
                   </button>
                   <button
+                    role="menuitem"
                     onClick={() => {
                       setIsLoggedIn(false);
                       setUser(null);
@@ -192,56 +203,88 @@ export default function LandingPage() {
                       setResumeFileName("");
                       setResumeStatus("");
                     }}
-                    className="block w-full text-left px-3 sm:px-4 py-2 hover:bg-gray-100 text-sm sm:text-base"
                   >
-                    Logout
+                    Sign out
                   </button>
                 </div>
               )}
             </>
           )}
+          </div>
         </div>
       </nav>
 
       {/* Hero Section */}
-      <div className="flex flex-1 flex-col items-center justify-center text-center px-4 sm:px-6 md:px-8 w-full max-w-screen-xl mx-auto">
-        <h2 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold text-gray-800 mb-6">
-          Power up your application process with AI
-        </h2>
+      <main id="home" className="page-width main-content">
+        <section className="hero-section">
+          <div className="hero-copy">
+            <p className="eyebrow"><Sparkles size={14} /> YOUR CAREER, IN MOTION</p>
+            <h1>
+              {isLoggedIn ? <>Welcome back,<br /><span>{user?.name?.split(" ")[0] || "job seeker"}.</span></> : <>Make your next move<br /><span>count.</span></>}
+            </h1>
+            <p className="hero-description">A clearer, more confident job search starts with the story your resume tells.</p>
+            <div className="benefit-line" aria-live="polite">
+              <span className="benefit-indicator" />
+              <span>{banners[bannerIndex]}</span>
+            </div>
+          </div>
+          <aside className="focus-panel">
+            <span className="focus-kicker">A GOOD PLACE TO BEGIN</span>
+            <span className="focus-number">01</span>
+            <div className="focus-illustration" aria-hidden="true">
+              <div className="doc-sheet"><span /><span /><span /><i /></div>
+              <span className="sparkle-mark"><Sparkles size={18} /></span>
+            </div>
+            <h2>Your experience<br />deserves a spotlight.</h2>
+            <div className="focus-panel-bottom"><span>THE FIRST STEP</span><span><FileText size={14} /> Resume</span></div>
+          </aside>
+        </section>
 
-        <div className="bg-[#C8A2C8] text-gray-900 px-6 sm:px-8 py-3 sm:py-4 rounded-2xl shadow-xl text-lg sm:text-xl font-medium transition-all duration-500 max-w-xs sm:max-w-md md:max-w-lg">
-          {banners[bannerIndex]}
-        </div>
+        <section className="workspace-section">
+          <div className="section-heading">
+            <div><p className="eyebrow">YOUR WORKSPACE</p><h2>{isLoggedIn ? "Your resume" : "Start with your story"}</h2></div>
+            <span className="file-limit"><span className="status-dot" /> PRIVATE & SECURE</span>
+          </div>
 
         {isLoggedIn && (
-          <form onSubmit={handleResumeUpload} className="mt-8 w-full max-w-md text-left">
-            <label htmlFor="resume-upload" className="mb-2 block font-medium text-gray-800">
-              {resumeFileName ? `Current resume: ${resumeFileName}` : "Upload your resume"}
-            </label>
-            <div className="flex flex-col gap-3 sm:flex-row">
+          <form onSubmit={handleResumeUpload} className="resume-workspace">
+            <div className="resume-intro">
+              <span className="resume-icon"><FileText size={22} /></span>
+              <div>
+                <h3>{resumeFileName ? "Resume on file" : "Add your resume"}</h3>
+                <p>{resumeFileName || "Keep your latest experience ready for your next opportunity."}</p>
+              </div>
+            </div>
+            <label className={`upload-zone${resumeFile ? " has-file" : ""}`} htmlFor="resume-upload">
               <input
                 id="resume-upload"
                 type="file"
                 accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                 onChange={(event) => setResumeFile(event.target.files?.[0] || null)}
-                className="min-w-0 flex-1 rounded border border-gray-400 bg-white p-2 text-sm text-gray-800"
               />
-              <button
-                type="submit"
-                disabled={isUploadingResume}
-                className="inline-flex items-center justify-center gap-2 rounded bg-gray-800 px-4 py-2 text-white hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <Upload size={16} />
-                {isUploadingResume ? "Uploading..." : "Upload"}
+              <span className="upload-icon"><Upload size={19} /></span>
+              <span className="upload-copy"><strong>{resumeFile ? resumeFile.name : "Choose a file to upload"}</strong><small>PDF or DOCX · up to 10 MB</small></span>
+              <span className="browse-action">Browse files</span>
+            </label>
+            <div className="upload-footer">
+              <p role="status" className="upload-status">{resumeStatus || "Your resume is only visible to you."}</p>
+              <button className="upload-submit" type="submit" disabled={isUploadingResume || !resumeFile}>
+                <Upload size={16} /> {isUploadingResume ? "Uploading..." : resumeFileName ? "Replace resume" : "Upload resume"}
               </button>
             </div>
-            <p className="mt-2 text-sm text-gray-600">PDF or DOCX, up to 10 MB.</p>
-            {resumeStatus && <p role="status" className="mt-2 text-sm text-gray-800">{resumeStatus}</p>}
           </form>
         )}
 
+        {!isLoggedIn && (
+          <div className="resume-workspace sign-in-state">
+            <span className="resume-icon"><FileText size={22} /></span>
+            <div><h3>Your resume workspace is ready</h3><p>Sign in with Google to upload and keep your resume with your account.</p></div>
+          </div>
+        )}
+
         {/* Orchestrator Test Button */}
-        <div className="mt-8 sm:mt-10">
+        <div className="service-row">
+          <div className="service-copy"><span className="service-mark"><span /></span><div><strong>Connection check</strong><p>Orchestrator service status</p></div></div>
           <button
             onClick={async () => {
               try {
@@ -252,16 +295,18 @@ export default function LandingPage() {
                 alert("Failed to connect to Orchestrator Service");
               }
             }}
-            className="bg-gray-800 text-white px-4 sm:px-6 py-2 sm:py-3 rounded-2xl hover:bg-gray-900 transition shadow-lg text-sm sm:text-base"
+            className="service-button"
           >
-            Test Orchestrator API
+            Test connection <span aria-hidden="true">↗</span>
           </button>
         </div>
-      </div>
+        </section>
+      </main>
 
       {/* Footer */}
-      <footer className="w-full max-w-screen-xl mx-auto bg-[#C8A2C8] text-center py-3 sm:py-4 text-gray-800 text-sm sm:text-base">
-        © {new Date().getFullYear()} Job AI Assistant
+      <footer className="site-footer page-width">
+        <span>© {new Date().getFullYear()} Job AI Assistant</span>
+        <span>Made for what comes next <b>✳</b></span>
       </footer>
     </div>
   );
