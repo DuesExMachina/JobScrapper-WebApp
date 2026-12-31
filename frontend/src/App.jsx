@@ -1,6 +1,53 @@
 import React, { useState, useEffect, useRef } from "react";
 import { BriefcaseBusiness, ChevronDown, FileText, Sparkles, Upload } from "lucide-react";
 
+const API_BASE_URL = "http://localhost:8080/api/orchestrator";
+let refreshRequest = null;
+
+async function renewAccessToken() {
+  if (!refreshRequest) {
+    refreshRequest = fetch(`${API_BASE_URL}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+    })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok || !data.jwt) {
+          throw new Error(data.message || "Your session has expired.");
+        }
+        localStorage.setItem("jwtToken", data.jwt);
+        return data.jwt;
+      })
+      .finally(() => {
+        refreshRequest = null;
+      });
+  }
+  return refreshRequest;
+}
+
+async function fetchWithAuth(url, options = {}) {
+  const headers = new Headers(options.headers || {});
+  const accessToken = localStorage.getItem("jwtToken");
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+
+  const requestOptions = { ...options, headers, credentials: "include" };
+  const response = await fetch(url, requestOptions);
+  if (response.status !== 401) return response;
+
+  try {
+    const renewedToken = await renewAccessToken();
+    headers.set("Authorization", `Bearer ${renewedToken}`);
+    const retriedResponse = await fetch(url, requestOptions);
+    if (retriedResponse.status === 401) throw new Error("Your session has expired.");
+    return retriedResponse;
+  } catch (error) {
+    localStorage.removeItem("jwtToken");
+    localStorage.removeItem("user");
+    window.dispatchEvent(new Event("auth-expired"));
+    throw error;
+  }
+}
+
 export default function LandingPage() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [user, setUser] = useState(null);
@@ -66,8 +113,9 @@ export default function LandingPage() {
     setIsLoggedIn(true);*/
   const handleCredentialResponse = async (response) => {
       try {
-        const res = await fetch("http://localhost:8080/api/orchestrator/Auth/google", {
+        const res = await fetch(`${API_BASE_URL}/Auth/google`, {
           method: "POST",
+          credentials: "include",
           headers:{
             "Content-Type": "application/json"
           },
@@ -89,8 +137,9 @@ export default function LandingPage() {
           const confirmRegister = window.confirm(`User not found.\nDo you want to register as ${data.email}?`);
 
           if (confirmRegister) {
-            const regRes = await fetch("http://localhost:8080/api/orchestrator/auth/register", {
+            const regRes = await fetch(`${API_BASE_URL}/auth/register`, {
               method: "POST",
+              credentials: "include",
               headers: {
                 "Content-Type": "application/json",
               },
@@ -125,12 +174,22 @@ export default function LandingPage() {
   }, []);
 
   useEffect(() => {
+    const handleExpiredSession = () => {
+      setIsLoggedIn(false);
+      setUser(null);
+      setDropdownOpen(false);
+      setResumeFileName("");
+      setResumeStatus("Your session expired. Please sign in again.");
+    };
+    window.addEventListener("auth-expired", handleExpiredSession);
+    return () => window.removeEventListener("auth-expired", handleExpiredSession);
+  }, []);
+
+  useEffect(() => {
     if (!isLoggedIn) return;
 
     // Load the saved filename for the account represented by the access token.
-    fetch("http://localhost:8080/api/orchestrator/resume", {
-      headers: { Authorization: `Bearer ${localStorage.getItem("jwtToken")}` },
-    })
+    fetchWithAuth(`${API_BASE_URL}/resume`)
       .then((response) => {
         if (!response.ok) throw new Error("Could not load resume status.");
         return response.json();
@@ -153,9 +212,8 @@ export default function LandingPage() {
 
     try {
       // Do not set Content-Type manually; the browser adds the multipart boundary.
-      const response = await fetch("http://localhost:8080/api/orchestrator/resume", {
+      const response = await fetchWithAuth(`${API_BASE_URL}/resume`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${localStorage.getItem("jwtToken")}` },
         body: formData,
       });
       const data = await response.json();
@@ -215,6 +273,10 @@ export default function LandingPage() {
                   <button
                     role="menuitem"
                     onClick={() => {
+                      fetch(`${API_BASE_URL}/auth/logout`, {
+                        method: "POST",
+                        credentials: "include",
+                      }).catch((error) => console.error("Logout request failed", error));
                       setIsLoggedIn(false);
                       setUser(null);
                       setDropdownOpen(false);

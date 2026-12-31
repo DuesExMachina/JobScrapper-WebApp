@@ -6,8 +6,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.Principal;
+import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -20,10 +25,13 @@ import javax.crypto.SecretKey;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -44,8 +52,12 @@ import io.jsonwebtoken.security.Keys;
 
 @RestController
 @RequestMapping("/api/orchestrator/")
-@CrossOrigin(origins = "http://localhost:5173")
+@CrossOrigin(origins = "http://localhost:5173", allowCredentials = "true")
 class OrchestratorServiceController {
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final Duration ACCESS_TOKEN_LIFETIME = Duration.ofMinutes(15);
+    private static final Duration REFRESH_TOKEN_LIFETIME = Duration.ofDays(7);
+
     // Token Id for our app, we will use this to verify the token sent by the
     // frontend
     @Value("${google.oauth.client-id}")
@@ -70,6 +82,12 @@ class OrchestratorServiceController {
 
     @Value("${app.resume.storage-dir:./uploads/resumes}")
     private String resumeStorageDirectory;
+
+    @Value("${app.auth.cookie-secure:false}")
+    private boolean refreshCookieSecure;
+
+    @Value("${app.auth.cookie-same-site:Lax}")
+    private String refreshCookieSameSite;
 
     @GetMapping("/resume")
     public ResponseEntity<Map<String, Object>> getResume(Principal principal) {
@@ -216,29 +234,10 @@ class OrchestratorServiceController {
                 Optional<User> userOpt = userRepository.findByEmail(email);
 
                 if (userOpt.isPresent()) {
-                    // ============
-                    // Generate JWT
-                    // ============
-
-                    SecretKey key = Keys.hmacShaKeyFor(JWT_SECRET.getBytes(StandardCharsets.UTF_8));
-
-                    String jwt = Jwts.builder()
-                            .subject(email)
-                            .claim("name", name)
-                            .issuedAt(new Date())
-                            .expiration(new Date(System.currentTimeMillis() + 86400000))
-                            .signWith(key)
-                            .compact();
-
-                    User user = new User();
-                    user.setEmail(email);
-                    user.setName(name);
-                    user.setRole("USER");
-
                     response.put("status", "success");
-                    response.put("jwt", jwt);
-                    response.put("user", user);
-                    return ResponseEntity.ok(response);
+                    User user = userOpt.get();
+                    user.setName(name);
+                    return authenticationResponse(user, "success", HttpStatus.OK);
                 }
                 // else
                 response.put("status", "new_user");
@@ -289,77 +288,128 @@ class OrchestratorServiceController {
 
         userRepository.save(user);
 
-        SecretKey key = Keys.hmacShaKeyFor(JWT_SECRET.getBytes(StandardCharsets.UTF_8));
-        String jwt = Jwts.builder()
-                .subject(email)
-                .claim("name", name)
-                .issuedAt(new Date())
-                .expiration(new Date(System.currentTimeMillis() + 86400000))
-                .signWith(key)
-                .compact();
-
-        response.put("status", "registered");
-        response.put("jwt", jwt);
-        response.put("user", user);
-
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        return authenticationResponse(user, "registered", HttpStatus.CREATED);
     }
 
     @PostMapping("/auth/refresh")
-    public ResponseEntity<Map<String, Object>> refreshToken(@RequestBody Map<String, String> request) {
-        // get the refresh token from the request body
-        Map<String, Object> response = new HashMap<>();
-        String refreshToken = request.get("refreshToken");
-        String email = request.get("email");
-        String name = request.get("name");
-
-        if (refreshToken == null || refreshToken.isBlank() || email == null || email.isBlank()) {
-            response.put("status", "error");
-            response.put("message", "Valid email and refresh token are required");
-            return ResponseEntity.status(400).body(response);
+    public ResponseEntity<Map<String, Object>> refreshToken(
+            @CookieValue(name = "refreshToken", required = false) String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            return authenticationError("Refresh token is missing or expired.");
         }
 
-        // verify it against the refresh token stored in db for the user
-        Optional<User> userOpt = userRepository.findByEmail(email);
-        if (!userOpt.isPresent()) {
-            response.put("status", "error");
-            response.put("message", "User not found");
-            return ResponseEntity.status(404).body(response); // 404 = Not found
+        Optional<User> userOpt = userRepository.findByRefreshToken(hashRefreshToken(refreshToken));
+        if (userOpt.isEmpty()) {
+            return authenticationError("Refresh token is invalid or expired.");
         }
+
         User user = userOpt.get();
-        if (!refreshToken.equals(user.getRefreshToken())
-                || user.getRefreshTokenExpiry().isBefore(LocalDateTime.now())) {
-            response.put("status", "Login expired");
-            response.put("message", "Invalid or expired refresh token");
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(response); // 401 = Unauthorized
+        if (user.getRefreshTokenExpiry() == null || !user.getRefreshTokenExpiry().isAfter(LocalDateTime.now())) {
+            user.setRefreshToken(null);
+            user.setRefreshTokenExpiry(null);
+            userRepository.save(user);
+            return authenticationError("Refresh token is invalid or expired.");
         }
-        // if valid generate a new access token and refresh token and update the refresh
-        SecretKey key = Keys.hmacShaKeyFor(JWT_SECRET.getBytes(StandardCharsets.UTF_8));
-        // create a new access token
-        String accessToken = Jwts.builder()
-                .subject(email)
-                .claim("name", name)
-                .issuedAt(new Date())
-                .expiration(new Date(System.currentTimeMillis() + 86400000))
-                .signWith(key)
-                .compact();
 
-        // create new refresh token
-        String newRefreshToken = Jwts.builder()
-                .setSubject(email)
-                .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + 7 * 24 * 60 * 60 * 1000)) // 7 days
-                .signWith(key)
-                .compact();
-        // token in the db for the user
-        user.setRefreshToken(newRefreshToken);
+        return authenticationResponse(user, "success", HttpStatus.OK);
+    }
+
+    @PostMapping("/auth/logout")
+    public ResponseEntity<Map<String, Object>> logout(
+            @CookieValue(name = "refreshToken", required = false) String refreshToken) {
+        if (refreshToken != null && !refreshToken.isBlank()) {
+            userRepository.findByRefreshToken(hashRefreshToken(refreshToken)).ifPresent(user -> {
+                user.setRefreshToken(null);
+                user.setRefreshTokenExpiry(null);
+                userRepository.save(user);
+            });
+        }
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("status", "logged_out");
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, expiredRefreshCookie().toString())
+                .body(response);
+    }
+
+    private ResponseEntity<Map<String, Object>> authenticationResponse(
+            User user,
+            String status,
+            HttpStatus httpStatus) {
+        String refreshToken = createRefreshToken();
+        user.setRefreshToken(hashRefreshToken(refreshToken));
+        user.setRefreshTokenExpiry(LocalDateTime.now().plus(REFRESH_TOKEN_LIFETIME));
         userRepository.save(user);
 
-        // send back both access token and refresh token in the response
-        response.put("status", "success");
-        response.put("accessToken", accessToken);
-        response.put("refeshToken", newRefreshToken);
-        return ResponseEntity.ok(response);
+        Map<String, Object> userData = new HashMap<>();
+        userData.put("email", user.getEmail());
+        userData.put("name", user.getName());
+        userData.put("role", user.getRole());
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("status", status);
+        response.put("jwt", createAccessToken(user));
+        response.put("user", userData);
+
+        return ResponseEntity.status(httpStatus)
+                .header(HttpHeaders.SET_COOKIE, refreshCookie(refreshToken).toString())
+                .body(response);
+    }
+
+    private ResponseEntity<Map<String, Object>> authenticationError(String message) {
+        Map<String, Object> response = new HashMap<>();
+        response.put("status", "error");
+        response.put("message", message);
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .header(HttpHeaders.SET_COOKIE, expiredRefreshCookie().toString())
+                .body(response);
+    }
+
+    private String createAccessToken(User user) {
+        SecretKey key = Keys.hmacShaKeyFor(JWT_SECRET.getBytes(StandardCharsets.UTF_8));
+        long now = System.currentTimeMillis();
+        return Jwts.builder()
+                .subject(user.getEmail())
+                .claim("name", user.getName())
+                .issuedAt(new Date(now))
+                .expiration(new Date(now + ACCESS_TOKEN_LIFETIME.toMillis()))
+                .signWith(key)
+                .compact();
+    }
+
+    private String createRefreshToken() {
+        byte[] tokenBytes = new byte[32];
+        SECURE_RANDOM.nextBytes(tokenBytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
+    }
+
+    private String hashRefreshToken(String refreshToken) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(refreshToken.getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable.", e);
+        }
+    }
+
+    private ResponseCookie refreshCookie(String refreshToken) {
+        return ResponseCookie.from("refreshToken", refreshToken)
+                .httpOnly(true)
+                .secure(refreshCookieSecure)
+                .sameSite(refreshCookieSameSite)
+                .path("/api/orchestrator/auth")
+                .maxAge(REFRESH_TOKEN_LIFETIME)
+                .build();
+    }
+
+    private ResponseCookie expiredRefreshCookie() {
+        return ResponseCookie.from("refreshToken", "")
+                .httpOnly(true)
+                .secure(refreshCookieSecure)
+                .sameSite(refreshCookieSameSite)
+                .path("/api/orchestrator/auth")
+                .maxAge(Duration.ZERO)
+                .build();
     }
 
 }

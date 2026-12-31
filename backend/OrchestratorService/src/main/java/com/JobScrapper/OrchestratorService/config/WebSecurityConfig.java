@@ -14,26 +14,28 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @EnableWebSecurity
 public class WebSecurityConfig {
 
-    @Value("${google.jwt.secret}")
-    private String JWT_SECRET;
+        @Value("${google.jwt.secret}")
+        private String JWT_SECRET;
 
-    @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        http
-                .cors(Customizer.withDefaults())
-                .csrf(csrf -> csrf.disable())
-                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(
-                                "/api/orchestrator/Auth/google",
-                                "/api/orchestrator/auth/register",
-                                "/api/orchestrator/auth/refresh",
-                                "/api/orchestrator/health",
-                                "/api/orchestrator/test-scrape")
-                        .permitAll()
-                        .anyRequest().authenticated())
-                .addFilterBefore(new JwtAuthenticationFilter(JWT_SECRET), UsernamePasswordAuthenticationFilter.class);
+        @Bean
+        public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+                http
+                                .cors(Customizer.withDefaults())
+                                .csrf(csrf -> csrf.disable())
+                                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                                .authorizeHttpRequests(auth -> auth
+                                                .requestMatchers(
+                                                                "/api/orchestrator/Auth/google",
+                                                                "/api/orchestrator/auth/register",
+                                                                "/api/orchestrator/auth/refresh",
+                                                                "/api/orchestrator/auth/logout",
+                                                                "/api/orchestrator/health",
+                                                                "/api/orchestrator/test-scrape")
+                                                .permitAll()
+                                                .anyRequest().authenticated())
+                                .addFilterBefore(new JwtAuthenticationFilter(JWT_SECRET),
+                                                UsernamePasswordAuthenticationFilter.class);
 
-        return http.build();
-    }
+                return http.build();
+        }
 }
