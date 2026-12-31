@@ -144,6 +144,7 @@ export default function LandingPage() {
                 "Content-Type": "application/json",
               },
               body: JSON.stringify({
+                token: response.credential,
                 email: data.email,
                 name: data.name,
               }),

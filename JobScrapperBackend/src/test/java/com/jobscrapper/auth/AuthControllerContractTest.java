@@ -63,11 +63,11 @@ class AuthControllerContractTest {
 
     @Test
     void duplicateRegistrationKeepsConflictContract() {
-        when(authService.register("person@example.com", "Person Example"))
+        when(authService.register("google-id-token", "person@example.com", "Person Example"))
                 .thenReturn(new AuthService.AuthResult("already_exists", null, null, null, null, null));
 
         ResponseEntity<Map<String, Object>> response = authController.register(
-                Map.of("email", "person@example.com", "name", "Person Example"));
+                Map.of("token", "google-id-token", "email", "person@example.com", "name", "Person Example"));
 
         assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
         assertEquals(Map.of("status", "already_exists"), response.getBody());

@@ -37,6 +37,9 @@ class AuthServiceTest {
     @Mock
     private JwtService jwtService;
 
+    @Mock
+    private GoogleIdentityVerifier googleIdentityVerifier;
+
     @InjectMocks
     private AuthService authService;
 
@@ -49,16 +52,33 @@ class AuthServiceTest {
     void registrationCreatesUserRoleAndHashedRefreshToken() {
         when(userService.findByEmail("person@example.com")).thenReturn(Optional.empty());
         when(jwtService.createAccessToken(any(User.class))).thenReturn("access-token");
+        when(googleIdentityVerifier.verify("verified-google-token"))
+            .thenReturn(new GoogleIdentityVerifier.VerifiedGoogleIdentity("person@example.com", "Verified Name"));
 
-        AuthService.AuthResult result = authService.register("person@example.com", "Person Example");
+        AuthService.AuthResult result = authService.register(
+            "verified-google-token", "person@example.com", "Untrusted Request Name");
 
         assertEquals("registered", result.status());
         assertEquals("USER", result.user().getRole());
+        assertEquals("Verified Name", result.user().getName());
         assertEquals("access-token", result.jwt());
         assertNotNull(result.refreshToken());
         assertNotEquals(result.refreshToken(), result.user().getRefreshToken());
         assertEquals(hash(result.refreshToken()), result.user().getRefreshToken());
         assertNotNull(result.user().getRefreshTokenExpiry());
+    }
+
+    @Test
+    void registrationRejectsEmailDifferentFromVerifiedGoogleAccount() {
+        when(googleIdentityVerifier.verify("verified-google-token"))
+                .thenReturn(new GoogleIdentityVerifier.VerifiedGoogleIdentity("owner@example.com", "Owner"));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> authService.register("verified-google-token", "victim@example.com", "Victim"));
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
+        verify(userService, never()).save(any(User.class));
     }
 
     @Test

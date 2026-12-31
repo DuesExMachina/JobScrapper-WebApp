@@ -51,7 +51,8 @@ public class AuthController {
 
 	@PostMapping("/auth/register")
 	public ResponseEntity<Map<String, Object>> register(@RequestBody Map<String, String> request) {
-		AuthService.AuthResult result = authService.register(request.get("email"), request.get("name"));
+		AuthService.AuthResult result = authService.register(
+				request.get("token"), request.get("email"), request.get("name"));
 		if ("already_exists".equals(result.status())) {
 			return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("status", "already_exists"));
 		}

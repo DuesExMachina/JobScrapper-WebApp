@@ -1,18 +1,14 @@
 package com.jobscrapper.auth;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Base64;
-import java.util.Collections;
 import java.util.Optional;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,11 +16,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.jobscrapper.user.User;
 import com.jobscrapper.user.UserService;
-import com.google.api.client.googleapis.auth.oauth2.GoogleIdToken;
-import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier;
-import com.google.api.client.http.javanet.NetHttpTransport;
-import com.google.api.client.json.jackson2.JacksonFactory;
-
 @Service
 @Transactional
 public class AuthService {
@@ -34,61 +25,46 @@ public class AuthService {
 
 	private final UserService userService;
 	private final JwtService jwtService;
+	private final GoogleIdentityVerifier googleIdentityVerifier;
 
-	@Value("${google.oauth.client-id}")
-	private String googleClientId;
-
-	public AuthService(UserService userService, JwtService jwtService) {
+	public AuthService(
+			UserService userService,
+			JwtService jwtService,
+			GoogleIdentityVerifier googleIdentityVerifier) {
 		this.userService = userService;
 		this.jwtService = jwtService;
+		this.googleIdentityVerifier = googleIdentityVerifier;
 	}
 
 	public AuthResult loginWithGoogle(String googleIdToken) {
-		if (googleIdToken == null || googleIdToken.isBlank()) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Token is missing");
+		GoogleIdentityVerifier.VerifiedGoogleIdentity identity = googleIdentityVerifier.verify(googleIdToken);
+		Optional<User> user = userService.findByEmail(identity.email());
+		if (user.isEmpty()) {
+			return new AuthResult("new_user", null, null, null, identity.email(), identity.name());
 		}
 
-		try {
-			GoogleIdTokenVerifier verifier = new GoogleIdTokenVerifier.Builder(
-					new NetHttpTransport(), JacksonFactory.getDefaultInstance())
-					.setAudience(Collections.singletonList(googleClientId))
-					.build();
-			GoogleIdToken verifiedToken = verifier.verify(googleIdToken);
-			if (verifiedToken == null) {
-				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Google ID token is invalid.");
-			}
-
-			GoogleIdToken.Payload payload = verifiedToken.getPayload();
-			String email = payload.getEmail();
-			String name = (String) payload.get("name");
-			if (email == null || name == null) {
-				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Google account details are incomplete.");
-			}
-
-			Optional<User> user = userService.findByEmail(email);
-			if (user.isEmpty()) {
-				return new AuthResult("new_user", null, null, null, email, name);
-			}
-
-			User existingUser = user.get();
-			existingUser.setName(name);
-			return createSession(existingUser, "success");
-		} catch (GeneralSecurityException | IOException exception) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Google ID token could not be verified.", exception);
-		}
+		User existingUser = user.get();
+		existingUser.setName(identity.name());
+		return createSession(existingUser, "success");
 	}
 
-	public AuthResult register(String email, String name) {
+	public AuthResult register(String googleIdToken, String email, String name) {
 		if (email == null || email.isBlank() || name == null || name.isBlank()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email and name are required.");
 		}
-		if (userService.findByEmail(email).isPresent()) {
+
+		GoogleIdentityVerifier.VerifiedGoogleIdentity identity = googleIdentityVerifier.verify(googleIdToken);
+		if (!identity.email().equalsIgnoreCase(email.trim())) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+					"Registration email must match the verified Google account.");
+		}
+		if (userService.findByEmail(identity.email()).isPresent()) {
 			return new AuthResult("already_exists", null, null, null, null, null);
 		}
 
 		User user = new User();
-		user.setEmail(email);
-		user.setName(name);
+		user.setEmail(identity.email());
+		user.setName(identity.name());
 		user.setRole("USER");
 		return createSession(user, "registered");
 	}
