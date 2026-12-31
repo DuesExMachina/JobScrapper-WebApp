@@ -25,14 +25,17 @@ public class ResumeService {
 
     private final UserService userService;
     private final ResumeFileValidator fileValidator;
+    private final ResumeParser resumeParser;
     private final Path storageDirectory;
 
     public ResumeService(
             UserService userService,
             ResumeFileValidator fileValidator,
+            ResumeParser resumeParser,
             @Value("${app.resume.storage-dir:./private-resumes}") String storageDirectory) {
         this.userService = userService;
         this.fileValidator = fileValidator;
+        this.resumeParser = resumeParser;
         this.storageDirectory = Paths.get(storageDirectory).toAbsolutePath().normalize();
     }
 
@@ -48,6 +51,8 @@ public class ResumeService {
 
         ValidatedResume validatedResume = fileValidator.validate(file);
         User user = userService.requireByEmail(authenticatedEmail);
+        ExtractedCandidateProfile profile = resumeParser.parse(
+                validatedResume.content(), validatedResume.documentType());
         String storageKey = UUID.randomUUID() + "." + validatedResume.extension();
         Path destination = storageDirectory.resolve(storageKey).normalize();
         if (!destination.startsWith(storageDirectory)) {
@@ -68,7 +73,7 @@ public class ResumeService {
         }
 
         deletePreviousResume(previousStorageKey);
-        return new ResumeUploadResult("uploaded", user.getResumeFileName());
+        return new ResumeUploadResult("uploaded", user.getResumeFileName(), profile);
     }
 
     private void deletePreviousResume(String previousStorageKey) {
@@ -87,6 +92,6 @@ public class ResumeService {
     public record ResumeStatus(boolean uploaded, String fileName) {
     }
 
-    public record ResumeUploadResult(String status, String fileName) {
+    public record ResumeUploadResult(String status, String fileName, ExtractedCandidateProfile profile) {
     }
 }

@@ -34,19 +34,29 @@ class ResumeServiceTest {
         owner.setRole("USER");
 
         UserService userService = org.mockito.Mockito.mock(UserService.class);
+        ResumeParser resumeParser = org.mockito.Mockito.mock(ResumeParser.class);
         when(userService.requireByEmail(authenticatedEmail)).thenReturn(owner);
         when(userService.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        ExtractedCandidateProfile profile = new ExtractedCandidateProfile(
+                "Candidate Name", "owner@example.com", null, null,
+                java.util.List.of("Java"), 4.0, java.util.List.of(), java.util.List.of("Engineer"),
+                java.util.List.of("Example Corp"), java.util.List.of(), java.util.List.of(), java.util.List.of(),
+                "Backend engineer");
+        when(resumeParser.parse(pdf, ResumeDocumentType.PDF)).thenReturn(profile);
         ResumeFileValidator validator = new ResumeFileValidator(DataSize.ofMegabytes(10), DataSize.ofMegabytes(50));
-        ResumeService resumeService = new ResumeService(userService, validator, temporaryDirectory.toString());
+        ResumeService resumeService = new ResumeService(userService, validator, resumeParser,
+                temporaryDirectory.toString());
 
         ResumeService.ResumeUploadResult result = resumeService.upload(file, authenticatedEmail);
 
         assertEquals("uploaded", result.status());
         assertEquals("candidate.pdf", result.fileName());
+        assertEquals(profile, result.profile());
         assertEquals("candidate.pdf", owner.getResumeFileName());
         assertTrue(owner.getResumeStorageKey().endsWith(".pdf"));
         assertArrayEquals(pdf, Files.readAllBytes(temporaryDirectory.resolve(owner.getResumeStorageKey())));
         verify(userService).requireByEmail(authenticatedEmail);
         verify(userService).save(owner);
+        verify(resumeParser).parse(pdf, ResumeDocumentType.PDF);
     }
 }
