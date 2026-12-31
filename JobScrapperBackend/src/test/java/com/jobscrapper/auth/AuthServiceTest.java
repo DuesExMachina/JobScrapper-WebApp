@@ -53,10 +53,10 @@ class AuthServiceTest {
         when(userService.findByEmail("person@example.com")).thenReturn(Optional.empty());
         when(jwtService.createAccessToken(any(User.class))).thenReturn("access-token");
         when(googleIdentityVerifier.verify("verified-google-token"))
-            .thenReturn(new GoogleIdentityVerifier.VerifiedGoogleIdentity("person@example.com", "Verified Name"));
+                .thenReturn(new GoogleIdentityVerifier.VerifiedGoogleIdentity("person@example.com", "Verified Name"));
 
         AuthService.AuthResult result = authService.register(
-            "verified-google-token", "person@example.com", "Untrusted Request Name");
+                "verified-google-token", "person@example.com", "Untrusted Request Name");
 
         assertEquals("registered", result.status());
         assertEquals("USER", result.user().getRole());
