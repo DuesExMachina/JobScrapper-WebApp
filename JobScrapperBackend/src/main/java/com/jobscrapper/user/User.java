@@ -32,7 +32,4 @@ public class User {
 
     private String refreshToken;
     private LocalDateTime refreshTokenExpiry;
-
-    private String resumeStorageKey;
-    private String resumeFileName;
 }
